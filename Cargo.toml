@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["ffi"]
+exclude = ["third_party"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+# Panics are caught at the FFI boundary (catch_unwind), so unwinding must stay enabled.
+panic = "unwind"

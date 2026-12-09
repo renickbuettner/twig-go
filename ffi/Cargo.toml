@@ -1,0 +1,15 @@
+[package]
+name = "twig-ffi"
+description = "C ABI over twig-rs, consumed by the Go package via cgo"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "twig_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+twig-rs = { path = "../third_party/twig-rs/crates/twig" }
+serde_json = { version = "1", features = ["preserve_order"] }
