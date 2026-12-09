@@ -11,11 +11,13 @@
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::collections::HashSet;
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Map, Value as Json, json};
-use twig_rs::env::Autoescape;
+use twig_rs::env::{Autoescape, Filter, Function as TwigFunction, Test};
+use twig_rs::runtime::Params;
 use twig_rs::loader::ArrayLoader;
 use twig_rs::{Array, Environment, Error, ErrorKind, Key, Value};
 
@@ -286,6 +288,225 @@ pub unsafe extern "C" fn twig_engine_render(
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Host callbacks (custom filters, functions and tests implemented in Go)
+// ---------------------------------------------------------------------------------------------
+
+/// Callback implemented by the host.
+///
+/// `args_json` is a JSON array of the call's arguments. On success write a JSON value to `*out`;
+/// on failure write a message to `*err`. Both strings must be allocated with [`twig_string_dup`].
+/// Return `0` for success.
+pub type TwigCallback = unsafe extern "C" fn(
+    handle: usize,
+    args_json: *mut c_char,
+    out: *mut *mut c_char,
+    err: *mut *mut c_char,
+) -> c_int;
+
+fn to_json(v: &Value) -> Json {
+    match v {
+        Value::Null | Value::Object(_) => Json::Null,
+        Value::Bool(b) => Json::Bool(*b),
+        Value::Int(i) => Json::from(*i),
+        Value::Float(f) => serde_json::Number::from_f64(*f).map_or(Json::Null, Json::Number),
+        Value::Str(s) => Json::String(s.to_string()),
+        Value::Markup(m) => Json::String(m.content().to_owned()),
+        Value::Array(a) if a.is_list() => Json::Array(a.values().map(to_json).collect()),
+        Value::Array(a) => Json::Object(
+            a.iter()
+                .map(|(k, v)| {
+                    let key = match k {
+                        Key::Int(i) => i.to_string(),
+                        Key::Str(s) => s.to_string(),
+                    };
+                    (key, to_json(v))
+                })
+                .collect(),
+        ),
+    }
+}
+
+/// `Params` wants `&'static str`; names are interned so re-registering does not leak again.
+fn intern(s: &str) -> &'static str {
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = NAMES
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if let Some(&existing) = set.get(s) {
+        return existing;
+    }
+    let leaked: &'static str = Box::leak(s.to_owned().into_boxed_str());
+    set.insert(leaked);
+    leaked
+}
+
+struct Spec {
+    params: Params,
+    variadic: bool,
+    needs_context: bool,
+    safe: Vec<String>,
+}
+
+fn parse_spec(spec: &Json) -> Result<Spec, Json> {
+    let bad = |m: &str| api_error("api", m.to_owned());
+    let mut params = Params::new();
+    for p in spec
+        .get("params")
+        .and_then(Json::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let name = p
+            .get("name")
+            .and_then(Json::as_str)
+            .ok_or_else(|| bad("every param needs a `name`"))?;
+        let name = intern(name);
+        params = match (p.get("optional").and_then(Json::as_bool), p.get("default")) {
+            (Some(true), d) => params.opt(name, d.map_or(Value::Null, to_value)),
+            _ => params.req(name),
+        };
+    }
+    let variadic = spec.get("variadic").and_then(Json::as_bool).unwrap_or(false);
+    if variadic {
+        params = params.variadic();
+    }
+    Ok(Spec {
+        params,
+        variadic,
+        needs_context: spec
+            .get("needs_context")
+            .and_then(Json::as_bool)
+            .unwrap_or(false),
+        safe: spec
+            .get("safe")
+            .and_then(Json::as_array)
+            .map(|a| a.iter().filter_map(Json::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
+    })
+}
+
+/// Registers a host callback. `kind`: 0 filter, 1 function, 2 test.
+///
+/// `spec_json`: `{"params":[{"name":"x","optional":true,"default":1}],"variadic":false,
+/// "needs_context":false,"safe":["html"]}`. For a filter the first param is the filtered value.
+/// `handle` is passed back to `callback` untouched; the host owns it and must keep it alive for
+/// as long as the engine lives. Not safe to call while another thread renders with this engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn twig_engine_register(
+    engine: *mut TwigEngine,
+    kind: c_int,
+    name: *const c_char,
+    spec_json: *const c_char,
+    callback: TwigCallback,
+    handle: usize,
+    err: *mut *mut c_char,
+) -> c_int {
+    unsafe {
+        guarded(err, || {
+            let engine = engine
+                .as_mut()
+                .ok_or_else(|| api_error("api", "engine is NULL"))?;
+            let name = arg(name, "name")?;
+            let spec: Json = serde_json::from_str(arg(spec_json, "spec_json")?)
+                .map_err(|e| api_error("api", format!("invalid spec JSON: {e}")))?;
+            let Spec { params, variadic, needs_context, safe } = parse_spec(&spec)?;
+            let wildcard = name.contains('*');
+
+            let run = move |call: &mut twig_rs::runtime::Call<'_, '_>,
+                            args: Vec<Value>|
+                  -> Result<Value, Error> {
+                let mut list: Vec<Json> = Vec::new();
+                if needs_context {
+                    list.push(to_json(&Value::Array(call.scope.ctx.clone())));
+                }
+                if wildcard {
+                    list.extend(call.wildcards.iter().map(|w| Json::String(w.clone())));
+                }
+                let (fixed, rest) = match (variadic, args.split_last()) {
+                    (true, Some((last, fixed))) => (fixed, Some(last)),
+                    _ => (&args[..], None),
+                };
+                list.extend(fixed.iter().map(to_json));
+                if let Some(Value::Array(extra)) = rest {
+                    list.extend(extra.values().map(to_json));
+                }
+                let payload = into_c(Json::Array(list).to_string());
+                let (mut out, mut cerr): (*mut c_char, *mut c_char) = (ptr::null_mut(), ptr::null_mut());
+                // SAFETY: the host guarantees `callback` and `handle` outlive the engine.
+                let rc = callback(handle, payload, &mut out, &mut cerr);
+                twig_string_free(payload);
+                let take = |p: *mut c_char| -> Option<String> {
+                    (!p.is_null()).then(|| {
+                        let s = CStr::from_ptr(p).to_string_lossy().into_owned();
+                        twig_string_free(p);
+                        s
+                    })
+                };
+                let (out, cerr) = (take(out), take(cerr));
+                if rc != 0 {
+                    return Err(Error::runtime(
+                        cerr.unwrap_or_else(|| format!("host callback `{}` failed", call.name)),
+                    ));
+                }
+                match out {
+                    None => Ok(Value::Null),
+                    Some(s) => serde_json::from_str::<Json>(&s)
+                        .map(|j| to_value(&j))
+                        .map_err(|e| Error::runtime(format!("callback `{}` returned invalid JSON: {e}", call.name))),
+                }
+            };
+
+            let refs: Vec<&str> = safe.iter().map(String::as_str).collect();
+            match kind {
+                0 => {
+                    let mut meta = Filter::new(name);
+                    if needs_context {
+                        meta = meta.needs_context();
+                    }
+                    if !refs.is_empty() {
+                        meta = meta.is_safe(&refs);
+                    }
+                    engine.env.natives_mut().filter(name, params, run);
+                    engine.env.add_filter(meta);
+                }
+                1 => {
+                    let mut meta = TwigFunction::new(name);
+                    if needs_context {
+                        meta = meta.needs_context();
+                    }
+                    if !refs.is_empty() {
+                        meta = meta.is_safe(&refs);
+                    }
+                    engine.env.natives_mut().function(name, params, run);
+                    engine.env.add_function(meta);
+                }
+                2 => {
+                    let mut meta = Test::new(name);
+                    if needs_context {
+                        meta = meta.needs_context();
+                    }
+                    engine.env.natives_mut().test(name, params, run);
+                    engine.env.add_test(meta);
+                }
+                other => return Err(api_error("api", format!("unknown callable kind {other}"))),
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Copies `s` into a library-owned string (for callbacks returning `out` / `err`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn twig_string_dup(s: *const c_char) -> *mut c_char {
+    if s.is_null() {
+        return ptr::null_mut();
+    }
+    into_c(unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
+}
+
 /// The version of the bound `twig-rs` crate's FFI layer (static string, do not free).
 #[unsafe(no_mangle)]
 pub extern "C" fn twig_ffi_version() -> *const c_char {
@@ -329,6 +550,27 @@ mod tests {
             let j: Json = serde_json::from_str(&take(err)).unwrap();
             assert_eq!(j["kind"], "loader");
             assert_eq!(j["missing_template"], "nope.twig");
+            twig_engine_free(e);
+        }
+    }
+
+    unsafe extern "C" fn double_it(_h: usize, args: *mut c_char, out: *mut *mut c_char, _e: *mut *mut c_char) -> c_int {
+        let a: Vec<i64> = serde_json::from_str(unsafe { CStr::from_ptr(args) }.to_str().unwrap()).unwrap();
+        unsafe { *out = into_c(json!(a[0] * 2).to_string()) };
+        0
+    }
+
+    #[test]
+    fn host_filter() {
+        unsafe {
+            let mut err = ptr::null_mut();
+            let opts = c(r#"{"templates":{"a":"{{ 4|dbl }}"}}"#);
+            let e = twig_engine_new(opts.as_ptr(), &mut err);
+            let spec = c(r#"{"params":[{"name":"v"}]}"#);
+            assert_eq!(twig_engine_register(e, 0, c("dbl").as_ptr(), spec.as_ptr(), double_it, 0, &mut err), 0);
+            let mut out = ptr::null_mut();
+            assert_eq!(twig_engine_render(e, c("a").as_ptr(), ptr::null(), &mut out, &mut err), 0);
+            assert_eq!(take(out), "8");
             twig_engine_free(e);
         }
     }

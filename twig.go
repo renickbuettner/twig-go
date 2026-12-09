@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"runtime/cgo"
 	"sync"
 	"unsafe"
 )
@@ -93,6 +94,8 @@ func takeError(p *C.char) error {
 type Engine struct {
 	mu sync.RWMutex
 	p  *C.TwigEngine
+	// handles keep registered Go callbacks alive until Close.
+	handles []cgo.Handle
 }
 
 // New creates an Engine. Call Close when done (a finalizer is a safety net, not a plan).
@@ -143,6 +146,10 @@ func (e *Engine) Close() {
 	if e.p != nil {
 		C.twig_engine_free(e.p)
 		e.p = nil
+		for _, h := range e.handles {
+			h.Delete()
+		}
+		e.handles = nil
 		runtime.SetFinalizer(e, nil)
 	}
 }
