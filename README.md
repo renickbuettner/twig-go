@@ -65,7 +65,7 @@ go test ./...
 ```
 
 `twig-fetch` verifies the SHA-256 from `checksums.txt` before installing. While the repository is
-private, export `GITHUB_TOKEN` (or `GH_TOKEN`) with read access; also set `GOPRIVATE=github.com/renickbuettner/*`
+private (or when you hit GitHub's anonymous API rate limit), export `GITHUB_TOKEN` (or `GH_TOKEN`) with read access; also set `GOPRIVATE=github.com/renickbuettner/*`
 for `go get`. Flags: `-version`, `-os`, `-arch`, `-out`.
 
 Supported: linux/amd64, linux/arm64, darwin/arm64, darwin/amd64 (other targets fail with a
@@ -74,14 +74,19 @@ compile error). Versions of the Go module and of the release assets must match.
 ## Build from source
 
 ```sh
-git clone --recurse-submodules <repo>   # or: git submodule update --init
+git clone --recurse-submodules https://github.com/renickbuettner/twig-go   # or: git submodule update --init
 scripts/build-lib.sh                    # -> lib/<os>_<arch>/libtwig_ffi.a  (needs Rust)
 scripts/build-lib.sh aarch64-apple-darwin   # cross target (cargo-zigbuild or same-OS rustup target)
 ```
 
 ## Status
 
-Private, pre-release. No release exists yet: push a `v*` tag to create the first one. Context values cross the
+Pre-release (`0.x`, API may change). Context values cross the
 boundary as JSON (ints stay ints; Go structs go through `encoding/json`).
 
 To bump the engine: `git -C third_party/twig-rs pull origin main && git add third_party/twig-rs`.
+
+## Security
+
+Templates are trusted input; see [SECURITY.md](SECURITY.md). Third-party notices:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). MIT licensed.

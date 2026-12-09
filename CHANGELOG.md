@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First release.
+
+- Go package `twig`: `New`, `Render`, `SetTemplate`, `Close`; filesystem or in-memory templates;
+  autoescape, debug, strict variables, auto reload and relative template names.
+- `*twig.Error` with kind, template name, line and column.
+- Custom filters, functions and tests implemented in Go (`AddFilter`, `AddFunction`, `AddTest`).
+- Static Rust library (`libtwig_ffi.a`) for linux/darwin on amd64/arm64, published as release assets;
+  `cmd/twig-fetch` / `go generate` downloads and verifies it.
+- Engine: twig-rs at `e043387` (Twig 3.31.1 semantics).

@@ -4,6 +4,8 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # Dry run: builds all platforms and uploads them as workflow artifacts, publishes nothing.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,6 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
+      - name: Tag matches the crate version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' ffi/Cargo.toml | head -1)"
       - run: scripts/build-lib.sh ${{ matrix.target }}
       - run: cp lib/${{ matrix.plat }}/libtwig_ffi.a libtwig_ffi_${{ matrix.plat }}.a
       - uses: actions/upload-artifact@v4
@@ -30,12 +35,14 @@ jobs:
           path: libtwig_ffi_${{ matrix.plat }}.a
 
   publish:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: lib-*, merge-multiple: true }
       - run: sha256sum libtwig_ffi_*.a > checksums.txt && cat checksums.txt
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" libtwig_ffi_*.a checksums.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" libtwig_ffi_*.a checksums.txt LICENSE THIRD_PARTY_NOTICES.md --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
