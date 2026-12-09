@@ -44,24 +44,44 @@ with the same engine from inside a callback.
 | `ffi/` | `twig-ffi` crate: C ABI (`staticlib`), JSON in / string out, panics caught |
 | `include/twig.h` | the C header (hand-maintained) |
 | `*.go` | the Go package; `link_<os>_<arch>.go` pick `lib/<os>_<arch>/libtwig_ffi.a` |
+| `cmd/twig-fetch`, `internal/fetch` | downloads and verifies the release asset (`go generate`) |
 | `scripts/build-lib.sh` | builds the static lib for the host or a cross target (`cargo-zigbuild`) |
 
-## Build
+## Install
+
+The static library (~33 MB per platform) is not in git; it is published as release assets
+(`libtwig_ffi_<os>_<arch>.a` + `checksums.txt`, built by `.github/workflows/release.yml` on a `v*` tag).
 
 ```sh
-git clone --recurse-submodules <repo>   # or: git submodule update --init
-scripts/build-lib.sh                    # -> lib/linux_amd64/libtwig_ffi.a
+# in a project that depends on twig-go (a module in the module cache is read-only,
+# so the library goes to the user cache dir and you build with the printed flags):
+go get github.com/renickbuettner/twig-go@v0.1.0
+eval "$(go run github.com/renickbuettner/twig-go/cmd/twig-fetch@v0.1.0)"   # exports CGO_LDFLAGS
+go build ./...
+
+# in a checkout of this repo:
+go generate ./...        # -> lib/<os>_<arch>/libtwig_ffi.a
 go test ./...
 ```
 
-Supported: linux/amd64, linux/arm64, darwin/arm64, darwin/amd64. Cross-build with
-`scripts/build-lib.sh aarch64-apple-darwin` (needs `cargo-zigbuild`).
+`twig-fetch` verifies the SHA-256 from `checksums.txt` before installing. While the repository is
+private, export `GITHUB_TOKEN` (or `GH_TOKEN`) with read access; also set `GOPRIVATE=github.com/renickbuettner/*`
+for `go get`. Flags: `-version`, `-os`, `-arch`, `-out`.
+
+Supported: linux/amd64, linux/arm64, darwin/arm64, darwin/amd64 (other targets fail with a
+compile error). Versions of the Go module and of the release assets must match.
+
+## Build from source
+
+```sh
+git clone --recurse-submodules <repo>   # or: git submodule update --init
+scripts/build-lib.sh                    # -> lib/<os>_<arch>/libtwig_ffi.a  (needs Rust)
+scripts/build-lib.sh aarch64-apple-darwin   # cross target (cargo-zigbuild or same-OS rustup target)
+```
 
 ## Status
 
-Private, pre-release. The static library is ~33 MB and is **not** committed (`lib/` is ignored), so
-`go get` alone does not work yet. Before publishing, decide on distribution: release assets fetched
-by a `go generate` step, or committed per-platform libs (e.g. via Git LFS). Context values cross the
+Private, pre-release. No release exists yet: push a `v*` tag to create the first one. Context values cross the
 boundary as JSON (ints stay ints; Go structs go through `encoding/json`).
 
 To bump the engine: `git -C third_party/twig-rs pull origin main && git add third_party/twig-rs`.

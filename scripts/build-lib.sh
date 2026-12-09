@@ -15,7 +15,11 @@ case "$target" in
   *) echo "unsupported target $target" >&2; exit 1 ;;
 esac
 
-if [ "$target" = "$(rustc -vV | sed -n 's/^host: //p')" ]; then
+host="$(rustc -vV | sed -n 's/^host: //p')"
+os_of() { case "$1" in *apple-darwin) echo darwin ;; *linux*) echo linux ;; esac; }
+if [ "$(os_of "$target")" = "$(os_of "$host")" ]; then
+  # Same OS (also another arch on macOS): a static lib needs no foreign linker.
+  [ "$target" = "$host" ] || rustup target add "$target"
   cargo build --release -p twig-ffi --target "$target"
 else
   cargo zigbuild --release -p twig-ffi --target "$target"

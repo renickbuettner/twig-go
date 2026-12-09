@@ -1,0 +1,41 @@
+name: release
+# Push a tag like v0.1.0: builds libtwig_ffi.a per platform and publishes them, plus
+# checksums.txt, as release assets. `go generate` / cmd/twig-fetch downloads them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest,    target: x86_64-unknown-linux-gnu,  plat: linux_amd64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, plat: linux_arm64 }
+          - { os: macos-latest,     target: aarch64-apple-darwin,      plat: darwin_arm64 }
+          - { os: macos-latest,     target: x86_64-apple-darwin,       plat: darwin_amd64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - run: scripts/build-lib.sh ${{ matrix.target }}
+      - run: cp lib/${{ matrix.plat }}/libtwig_ffi.a libtwig_ffi_${{ matrix.plat }}.a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lib-${{ matrix.plat }}
+          path: libtwig_ffi_${{ matrix.plat }}.a
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: lib-*, merge-multiple: true }
+      - run: sha256sum libtwig_ffi_*.a > checksums.txt && cat checksums.txt
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" libtwig_ffi_*.a checksums.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

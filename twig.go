@@ -2,6 +2,8 @@
 // statically through cgo; no PHP and no shared library are needed at run time.
 package twig
 
+//go:generate go run ./cmd/twig-fetch
+
 /*
 #cgo CFLAGS: -I${SRCDIR}/include
 #include <stdlib.h>
