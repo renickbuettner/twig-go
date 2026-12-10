@@ -55,8 +55,8 @@ The static library (~33 MB per platform) is not in git; it is published as relea
 ```sh
 # in a project that depends on twig-go (a module in the module cache is read-only,
 # so the library goes to the user cache dir and you build with the printed flags):
-go get github.com/renickbuettner/twig-go@v0.1.0
-eval "$(go run github.com/renickbuettner/twig-go/cmd/twig-fetch@v0.1.0)"   # exports CGO_LDFLAGS
+go get github.com/renickbuettner/twig-go@v0.2.0
+eval "$(go run github.com/renickbuettner/twig-go/cmd/twig-fetch@v0.2.0)"   # exports CGO_LDFLAGS
 go build ./...
 
 # in a checkout of this repo:

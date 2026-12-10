@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-10
+
+- Engine: twig-rs v0.2.0 (Twig 3.31.1 semantics), pinned as submodule at the release tag. No Go API changes.
+- Picks up the engine's 0.2.0 fixes and performance work; the new Rust-side APIs (streaming, extensions,
+  `twig-intl`, `max_regex_backtracks`) are not exposed through the Go package yet. See the twig-rs changelog.
+
 ## 0.1.3 - 2026-12-10
 
 - `go.mod`: retract v0.1.1 (its release was withdrawn; use v0.1.2 or later).
@@ -22,4 +28,4 @@ First release.
 - Custom filters, functions and tests implemented in Go (`AddFilter`, `AddFunction`, `AddTest`).
 - Static Rust library (`libtwig_ffi.a`) for linux/darwin on amd64/arm64, published as release assets;
   `cmd/twig-fetch` / `go generate` downloads and verifies it.
-- Engine: twig-rs at `e043387` (Twig 3.31.1 semantics).
+- Engine: twig-rs v0.2.0 (Twig 3.31.1 semantics).
