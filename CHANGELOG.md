@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 - 2026-12-10
+
+- Release libraries for all platforms are cross-built on ubuntu (no macOS/ARM runners needed).
+
 ## 0.1.1 - 2026-12-10
 
 - Docs: setup and troubleshooting notes for the missing static library (package documentation and README).

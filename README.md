@@ -45,7 +45,7 @@ with the same engine from inside a callback.
 | `include/twig.h` | the C header (hand-maintained) |
 | `*.go` | the Go package; `link_<os>_<arch>.go` pick `lib/<os>_<arch>/libtwig_ffi.a` |
 | `cmd/twig-fetch`, `internal/fetch` | downloads and verifies the release asset (`go generate`) |
-| `scripts/build-lib.sh` | builds the static lib for the host or a cross target (`cargo-zigbuild`) |
+| `scripts/build-lib.sh` | builds the static lib for the host or a cross target (any host, `rustup target add` only) |
 
 ## Install
 
@@ -86,7 +86,7 @@ compile error). Versions of the Go module and of the release assets must match.
 ```sh
 git clone --recurse-submodules https://github.com/renickbuettner/twig-go   # or: git submodule update --init
 scripts/build-lib.sh                    # -> lib/<os>_<arch>/libtwig_ffi.a  (needs Rust)
-scripts/build-lib.sh aarch64-apple-darwin   # cross target (cargo-zigbuild or same-OS rustup target)
+scripts/build-lib.sh aarch64-apple-darwin   # cross target from any host (rustup target add is enough)
 ```
 
 ## Status
