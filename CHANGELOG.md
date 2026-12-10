@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 - 2026-12-10
+
+- `go.mod`: retract v0.1.1 (its release was withdrawn; use v0.1.2 or later).
+
 ## 0.1.2 - 2026-12-10
 
 - Release libraries for all platforms are cross-built on ubuntu (no macOS/ARM runners needed).
