@@ -1,5 +1,15 @@
 // Package twig renders Twig templates from Go. The engine is twig-rs (Rust), linked
 // statically through cgo; no PHP and no shared library are needed at run time.
+//
+// # Setup
+//
+// The static library is not part of the Go module. If the build fails with
+// "cannot find -ltwig_ffi", download it once for your version and platform:
+//
+//	eval "$(go run github.com/renickbuettner/twig-go/cmd/twig-fetch@<version>)"
+//
+// This installs libtwig_ffi.a into the user cache and exports CGO_LDFLAGS for the current shell
+// (set it in your CI and Dockerfile too). See the README for details.
 package twig
 
 //go:generate go run ./cmd/twig-fetch

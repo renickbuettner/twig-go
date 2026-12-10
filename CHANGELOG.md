@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 - 2026-12-10
+
+- Docs: setup and troubleshooting notes for the missing static library (package documentation and README).
+
 ## 0.1.0 - 2026-12-09
 
 First release.

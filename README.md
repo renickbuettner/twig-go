@@ -71,6 +71,16 @@ for `go get`. Flags: `-version`, `-os`, `-arch`, `-out`.
 Supported: linux/amd64, linux/arm64, darwin/arm64, darwin/amd64 (other targets fail with a
 compile error). Versions of the Go module and of the release assets must match.
 
+### Troubleshooting
+
+| Symptom | Cause / fix |
+| --- | --- |
+| `cannot find -ltwig_ffi` | The static library is missing. Run the `twig-fetch` line above for the same version as your `go.mod` and keep `CGO_LDFLAGS` set for the build (also in CI and Docker). |
+| `twig-fetch: ... 404 Not Found` | The release tag does not exist (use the tag shown by `go list -m github.com/renickbuettner/twig-go`). |
+| `cgo: C compiler "gcc" not found` / `CGO_ENABLED=0` | The package needs cgo and a C toolchain; it cannot be built with `CGO_ENABLED=0`. |
+| `#error twig-go ships a static library only ...` | Unsupported platform (only linux/darwin on amd64/arm64). |
+| Version mismatch (`twig.FFIVersion()` differs from the module version) | Re-run `twig-fetch` with the module's version; the cache is per version. |
+
 ## Build from source
 
 ```sh
